@@ -127,11 +127,18 @@ def test_waiter_gets_fresh_attempt_after_failure(wrapper, provider, monkeypatch)
             body = {"registration_number": NUMBER}
             first = asyncio.create_task(client.post("/v1/validate", headers=HEADERS, json=body))
             await asyncio.wait_for(started.wait(), timeout=1)
-            second = asyncio.create_task(client.post("/v1/validate", headers=HEADERS, json=body))
-            await asyncio.sleep(0)
-            assert len(calls) == 1
-            release.set()
-            return await asyncio.wait_for(asyncio.gather(first, second), timeout=2)
+            try:
+                changed = await asyncio.wait_for(client.post(
+                    "/v1/validate", headers=HEADERS, json={**body, "purpose": "different request"},
+                ), timeout=0.5)
+                assert_envelope(changed, http_status=409, error_code="SUBMISSION_CONFLICT", billed=False)
+                second = asyncio.create_task(client.post("/v1/validate", headers=HEADERS, json=body))
+                await asyncio.sleep(0)
+                assert len(calls) == 1
+            finally:
+                release.set()
+                failed = await first
+            return failed, await asyncio.wait_for(second, timeout=2)
 
     failed, succeeded = wrapper.portal.call(requests)
     assert_envelope(failed, http_status=502, error_code="REGISTRY_FAILURE", billed=False)

@@ -54,7 +54,7 @@ class Submissions:
 
     def __init__(self):
         self.completed: dict[tuple[str, str], tuple[str, Result]] = {}
-        self.pending: dict[tuple[str, str], asyncio.Event] = {}
+        self.pending: dict[tuple[str, str], tuple[str, asyncio.Event]] = {}
 
     async def run(
         self,
@@ -72,14 +72,18 @@ class Submissions:
 
         key = (org_id, submission_id)
         while key in self.pending:
-            await self.pending[key].wait()
+            active_body, done = self.pending[key]
+            if active_body != body:
+                return respond("SUBMISSION_CONFLICT")
+            await done.wait()
         if key in self.completed:
             previous_body, (code, data) = self.completed[key]
             if previous_body != body:
                 return respond("SUBMISSION_CONFLICT")
             return respond(code, data, replay=True)
 
-        done = self.pending[key] = asyncio.Event()
+        done = asyncio.Event()
+        self.pending[key] = body, done
         try:
             code, data = await lookup()
             if code in SUCCESS_CODES:
