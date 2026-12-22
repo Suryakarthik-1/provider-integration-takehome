@@ -45,6 +45,14 @@ curl -sS -X POST http://127.0.0.1:9000/_reset
 - Generate an opaque provider call ID per logical lookup, independent of the customer's submission ID. This avoids collisions across organizations and avoids leaving customer identifiers in provider keys. A new incoming request after a failed response begins a new logical lookup.
 - State lives in one process. Run one worker. Restarting the API clears charges and replay state. A production deployment would need durable charge and idempotency storage and authenticated organization identity. The exercise treats `X-Org-Id` as a trusted caller header.
 
+## Wrapper deadlines and retries
+
+Each provider attempt has a 3.5-second deadline. The wrapper's 11-second deadline covers request parsing, any wait on an active submission, provider calls and backoff.
+
+The wrapper makes up to three attempts with 0.1s and 0.2s backoff. It retries connection and pool failures before dispatch, and the local mock's HTTP 502/503 replies, which occur before any provider charge. It keeps the same opaque call ID for these attempts. It returns throttling immediately because the provider counts each throttled call. It also returns a read or wall-clock attempt timeout immediately because the provider may have counted the lookup before the response reached us. Malformed replies and business failures are returned immediately. Only a validated found or no-match response creates a customer charge.
+
+The mock increments usage before a slow response returns. The partner notes describe retaining the dedupe key after delivery. Replaying a timed-out lookup with a different key could therefore double-charge in the mock, and a stable key alone cannot prove dedupe on a real timed-out call under the stated contract. The wrapper leaves that retry to an explicit client request. The 503 circuit breaker is the optional bonus left out.
+
 ## Legacy regression runs
 
 Same test file and command for both runs, with the original service preserved in `527f4fb`.
