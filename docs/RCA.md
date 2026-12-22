@@ -24,7 +24,7 @@ Counts pair each request with the response and charge records immediately below 
 | Nov 27 overnight | Sorrel | 54 / 18 | 9 / 30 / 15 | 44 / 264.00 | 9 / 54.00 | 35 / 210.00 |
 | Nov 27 daytime | Brightferry | 7 / 7 | 4 / 2 / 1 | 7 / 42.00 | 4 / 24.00 | 3 / 18.00 |
 
-The Nov 26 Brightferry block had six successful calls and six valid charges. Across the extract, two organizations saw 48 failed calls, of which 43 were billed, for INR 258.00 to reconcile. Sorrel's Friday figure is 44 bookings for 18 submissions, with only nine successful responses. The upstream 503s account for 20 failed calls across the two nights and zero incorrect charges.
+The Nov 26 Brightferry block had six successful calls and six valid charges. Across the extract, two organizations saw 63 failed calls, of which 43 were billed, for INR 258.00 to reconcile. Sorrel's Friday figure is 44 bookings for 18 submissions, with only nine successful responses. The upstream 503s account for 20 failed calls across the two nights and zero incorrect charges.
 
 ## Causes and fixes
 

@@ -20,17 +20,23 @@ def provider():
 
 @pytest.fixture
 def service(provider, monkeypatch):
-    monkeypatch.setattr(service_app, "http", provider)
+    monkeypatch.setattr(service_app, "http", provider_http())
     monkeypatch.setattr(service_app, "PROVIDER_URL", "http://provider")
     service_app.LEDGER.clear()
-    return TestClient(service_app.app, raise_server_exceptions=False)
+    service_app.submissions.completed.clear()
+    service_app.submissions.pending.clear()
+    with TestClient(service_app.app, raise_server_exceptions=False) as client:
+        yield client
+
+
+def provider_http():
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_provider.app))
 
 
 @pytest.fixture
 def wrapper(provider, monkeypatch):
     wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
-    upstream = httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_provider.app))
-    monkeypatch.setattr(wrapper_app, "http", upstream)
+    monkeypatch.setattr(wrapper_app, "http", provider_http())
     monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")
     with TestClient(wrapper_app.app, raise_server_exceptions=False) as client:
         yield client

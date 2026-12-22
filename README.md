@@ -1,39 +1,85 @@
-# Starter pack
+# Provider integration take-home
 
-Everything runs offline. Python 3.11+. Time: must-do core about 6 hours, total about 8, stop at 9 (see `BRIEF.md`).
+The wrapper exposes `/v1/validate` and `/v1/billing`. The legacy service exposes `/screen` and `/charge-log`. Both use the bundled synthetic provider.
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-export PYTHONDONTWRITEBYTECODE=1
+## Run locally
 
-uvicorn provider.mock_provider:app --port 9000                            # terminal 1: mock provider
-PROVIDER_URL=http://127.0.0.1:9000 uvicorn service.app:app --port 8000    # terminal 2: current service
-PROVIDER_URL=http://127.0.0.1:9000 uvicorn wrapper.app:app --port 8001    # terminal 3: your wrapper, once it exists
-pytest                                                                     # tests, no servers needed
+From the repository root, use Python 3.11 or newer.
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest -q
 ```
 
-`requirements.txt` pins the exact versions we tested. On them `pytest` prints a `StarletteDeprecationWarning` about using `httpx` with the test client, and, once your code passes a `timeout` to the test client, one more `StarletteDeprecationWarning` per call saying not to use `timeout` with it. Both are expected and harmless; ignore them.
+Dependency installation may need package-index access. The tests use the mock in process and need no listening servers or external provider access. The pinned Starlette version emits its known TestClient deprecation warning.
 
-Try it:
+Start each server in a separate terminal with the virtual environment activated.
 
-```bash
-curl -s localhost:8000/screen -H 'Content-Type: application/json' \
-  -H 'X-Org-Id: org_demo' -H 'X-Submission-Id: SUB-1' -d '{"registration_number": "27BRKN2014PC481"}'
-curl -s localhost:8000/charge-log -H 'X-Org-Id: org_demo'
-curl -s -X POST localhost:9000/_mode/slow
+```sh
+uvicorn provider.mock_provider:app --host 127.0.0.1 --port 9000
+PROVIDER_URL=http://127.0.0.1:9000 uvicorn service.app:app --host 127.0.0.1 --port 8000
+PROVIDER_URL=http://127.0.0.1:9000 uvicorn wrapper.app:app --host 127.0.0.1 --port 8001
 ```
 
-## Layout
+```sh
+curl -sS http://127.0.0.1:8001/v1/validate \
+  -H 'X-Org-Id: org_demo' -H 'X-Submission-Id: s-1' \
+  -H 'Content-Type: application/json' \
+  -d '{"registration_number":"27BRKN2014LL481","purpose":"onboarding"}'
+curl -sS http://127.0.0.1:8001/v1/billing -H 'X-Org-Id: org_demo'
+curl -sS http://127.0.0.1:8000/screen \
+  -H 'X-Org-Id: org_demo' -H 'X-Submission-Id: legacy-1' \
+  -H 'Content-Type: application/json' -d '{"registration_number":"27BRKN2014LL481"}'
+curl -sS http://127.0.0.1:8000/charge-log -H 'X-Org-Id: org_demo'
+curl -sS -X POST http://127.0.0.1:9000/_mode/flaky
+curl -sS -X POST http://127.0.0.1:9000/_reset
+```
 
-| Path | What it is |
-|---|---|
-| `common/envelope.py` | Our standard response envelope and error codes. Reuse it. |
-| `provider/mock_provider.py` | Mock of the third-party registry provider. |
-| `provider/PROVIDER_DOCS.md` | The provider's partner docs. |
-| `service/app.py` | The current integration, live with customers today. |
-| `support/ticket.md` | The customer ticket. |
-| `support/service.log` | Logs from the current service, Wed 25 Nov evening to Fri 27 Nov. |
-| `tests/` | `conftest.py` wires the service and your wrapper to the mock in-process. `helpers.py` checks the envelope. |
-| `wrapper/` | Create this. Your new integration (Part 1). |
-| `docs/` | Create this. Your documents (Parts 2, 5 and 6). |
+## Design and assumptions
+
+- Validate JSON and the organization header before consulting the submission cache. Compare every JSON field after normalizing the registration number. Object key order and whitespace outside values are ignored. An omitted field and an explicit null differ.
+- Scope submission IDs to an organization within each API. A concurrent repeat waits for the active attempt. A finished billable result replays without another provider call or charge. After a failed attempt, a waiter can take over and try again.
+- Decode the two observed registry entity formats centrally. The wrapper masks the number and returns an ISO date. The legacy API returns the normalized number and its existing day/month/year format. Optional customer fields stay inside the API.
+- Generate an opaque provider call ID per logical lookup, independent of the customer's submission ID. This avoids collisions across organizations and avoids leaving customer identifiers in provider keys. A new incoming request after a failed response begins a new logical lookup.
+- State lives in one process. Run one worker. Restarting the API clears charges and replay state. A production deployment would need durable charge and idempotency storage and authenticated organization identity. The exercise treats `X-Org-Id` as a trusted caller header.
+
+## Legacy regression runs
+
+Same test file and command for both runs, with the original service preserved in `527f4fb`.
+
+```sh
+python -m pytest -q --tb=short tests/test_service_regressions.py
+```
+
+Before, pytest reported the following short summary. An abbreviated diagnosis follows so the README does not repeat the old raw request or reply logs.
+
+```text
+=
+FAILED tests/test_service_regressions.py::test_llp_uses_legacy_response_shape
+FAILED tests/test_service_regressions.py::test_failed_business_result_never_bills
+FAILED tests/test_service_regressions.py::test_successful_retry_is_replayed_without_second_call
+FAILED tests/test_service_regressions.py::test_normalized_number_and_director_conflict
+FAILED tests/test_service_regressions.py::test_runtime_logs_omit_request_and_provider_fields
+FAILED tests/test_service_regressions.py::test_provider_error_contract[malformed-27BRKN2014PC481-502-REGISTRY_FAILURE]
+FAILED tests/test_service_regressions.py::test_provider_error_contract[ratelimit-27BRKN2014PC481-429-REGISTRY_THROTTLED]
+FAILED tests/test_service_regressions.py::test_provider_error_contract[normal-00BRKN2014PC481-400-MALFORMED_REQUEST]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args0]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args1]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args2]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args3]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args4]
+FAILED tests/test_service_regressions.py::test_local_errors_use_envelope_and_skip_provider[request_args5]
+14 failed, 1 passed, 1 warning in 1.80s
+```
+
+The LLP returned 500. The E214 response returned 502 with `billed: true`. A repeat retained `billed: true` and omitted `replayed`. The original echoed the unnormalized number, logged request and response fields, and returned incorrect status or body shapes for invalid inputs and several provider errors. The upstream-outage compatibility test already passed.
+
+After, pytest reported:
+
+```text
+15 passed, 1 warning in 1.33s
+```
+
+See the [incident report](docs/RCA.md) and [draft customer reply](docs/CUSTOMER_REPLY.md).
