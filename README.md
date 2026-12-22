@@ -40,7 +40,7 @@ curl -sS -X POST http://127.0.0.1:9000/_reset
 ## Design and assumptions
 
 - Validate JSON and the organization header before consulting the submission cache. Compare every JSON field after normalizing the registration number. Object key order and whitespace outside values are ignored. An omitted field and an explicit null differ.
-- Scope submission IDs to an organization within each API. A concurrent repeat waits for the active attempt. A finished billable result replays without another provider call or charge. After a failed attempt, a waiter can take over and try again.
+- Scope submission IDs to an organization within each API. A concurrent repeat with the same body waits for the active attempt. A different body returns 409. A finished billable result replays without another provider call or charge. After a failed attempt, a waiter can take over and try again.
 - Decode the two observed registry entity formats centrally. The wrapper masks the number and returns an ISO date. The legacy API returns the normalized number and its existing day/month/year format. Optional customer fields stay inside the API.
 - Generate an opaque provider call ID per logical lookup, independent of the customer's submission ID. This avoids collisions across organizations and avoids leaving customer identifiers in provider keys. A new incoming request after a failed response begins a new logical lookup.
 - State lives in one process. Run one worker. Restarting the API clears charges and replay state. A production deployment would need durable charge and idempotency storage and authenticated organization identity. The exercise treats `X-Org-Id` as a trusted caller header.
@@ -91,3 +91,24 @@ After, pytest reported:
 ```
 
 See the [incident report](docs/RCA.md) and [draft customer reply](docs/CUSTOMER_REPLY.md).
+
+## Live review walkthrough
+
+1. Start the mock and both APIs. Send an LLP check to each. In `common/registry.py`, follow the two provider schemas into one normalized entity. Compare the masked ISO-date wrapper output with the legacy response.
+2. Run the same wrapper submission twice and read `/v1/billing`. In `common/validation.py`, trace validation, organization scope, the in-flight event, billing and the replay flag. Explain why a 502 remains eligible for a fresh attempt and why a second customer can reuse the same ID.
+3. Switch the mock to `slow` and use a new submission ID. Follow the deadline in `wrapper/app.py`. Compare `/_usage` with the customer ledger. Then switch back to `normal`. To practice changing behavior, pick one mapping in `common/registry.py` and first make a focused test assert the intended outcome.
+4. Walk through SRL-7430, SRL-7442 and the Friday charge total in the RCA. Explain why the outage and the schema crash both looked like server errors from the customer's side, and why only some errors were billed.
+
+## Time and verification
+
+Codex began archive inspection at about 11:03 IST on 22 December 2026. By the final review at about 14:08 IST, roughly 3 hours and 5 minutes had elapsed, including tool and approval waits. This measures the Codex session. Surya's independent review and time record are pending.
+
+The pinned suite ran with Python 3.15.2 and reported 44 passed. All three Uvicorn apps also passed a TCP smoke test on temporary localhost ports. In the mock's slow mode the wrapper returned an unbilled HTTP 504 in 3.50 seconds, with one provider usage increment.
+
+## Deliverables
+
+- [API reference](docs/API.md)
+- [AI use](docs/AI_USE.md) and [work log](docs/STUCK_LOG.md)
+- [Project guidance](AGENTS.md)
+
+The optional circuit breaker is left out. No outreach, deployment or credits were performed. The customer reply is a draft for review after rollout and finance confirmation.
