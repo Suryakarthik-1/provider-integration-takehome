@@ -1,6 +1,7 @@
 import importlib
 import sys
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,6 +29,8 @@ def service(provider, monkeypatch):
 @pytest.fixture
 def wrapper(provider, monkeypatch):
     wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
-    monkeypatch.setattr(wrapper_app, "http", provider)
+    upstream = httpx.AsyncClient(transport=httpx.ASGITransport(app=mock_provider.app))
+    monkeypatch.setattr(wrapper_app, "http", upstream)
     monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")
-    return TestClient(wrapper_app.app, raise_server_exceptions=False)
+    with TestClient(wrapper_app.app, raise_server_exceptions=False) as client:
+        yield client
