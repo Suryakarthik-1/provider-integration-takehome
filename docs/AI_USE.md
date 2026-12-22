@@ -10,3 +10,5 @@ Codex inspected the starter and log, implemented the APIs and tests, ran the rec
 **Error caught.** Codex's first RCA used 48 as the combined failure count. Adding all three affected blocks gives 15 + 45 + 3 = 63. Cross-checking with the separate totals of 43 charged failures and 20 uncharged upstream failures exposed the arithmetic mistake. Part 3 records the correction. The proposed INR 258.00 reversal was calculated from the 43 charges and was already correct.
 
 Surya retained the firsthand review, personal time record and live explanation of the code. Those depend on his own work and understanding. The exercise email and customer draft require human review before sending. No message was sent.
+
+**Demo follow-up.** ULTRON ran the wrapper and synthetic provider on localhost, verified the HTTP responses and billing ledger, and rendered the captured results as README images and a captioned MP4. Surya's independent review is separate.

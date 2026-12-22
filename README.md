@@ -2,6 +2,16 @@
 
 The wrapper exposes `/v1/validate` and `/v1/billing`. The legacy service exposes `/screen` and `/charge-log`. Both use the bundled synthetic provider.
 
+## API demo
+
+[Watch the 31-second demo (MP4)](docs/demo/provider-api-demo.mp4?raw=true). It uses responses captured from the wrapper and mock on localhost with synthetic data.
+
+| Company lookup | Safe retry |
+| --- | --- |
+| ![HTTP 200 with a masked registration number and billed true](docs/demo/company-check.png) | ![HTTP 200 with replayed true and billed false](docs/demo/safe-retry.png) |
+
+The [billing ledger](docs/demo/single-charge.png) shows one INR 6.00 charge. The [slow-provider check](docs/demo/provider-timeout.png) returns HTTP 504 with no new charge. The video has on-screen captions and no audio.
+
 ## Run locally
 
 From the repository root, use Python 3.11 or newer.
