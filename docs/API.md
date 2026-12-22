@@ -40,11 +40,14 @@ A well-formed number with no matching company also returns 200. It has `status: 
 | 409 | `SUBMISSION_CONFLICT` | An active or completed submission ID belongs to a different request body |
 | 429 | `REGISTRY_THROTTLED` | Registry request limit reached |
 | 502 | `REGISTRY_FAILURE` | Registry failure or unusable reply |
+| 503 | `REGISTRY_DOWN` | Registry temporarily unavailable; fresh lookup skipped |
 | 504 | `REGISTRY_TIMEOUT` | Attempt or overall request deadline expired |
 
 The first found or no-match result costs INR 6.00. If you retry with the same organization, submission ID and body, a saved result adds `"replayed": true` and uses `"billed": false`. A concurrent repeat waits for the first check within its own deadline. A failed attempt is eligible for a fresh check. Every JSON field except the normalized spelling of the registration number must match on replay. Reuse the ID when retrying the same check and use a new ID for a changed request. Calls without submission IDs are independent.
 
 The wrapper caps each outbound attempt at 3.5 seconds and the full request at 11 seconds. It can make up to three attempts on a connection or pool failure before dispatch or on the mock's nonbillable gateway failures, with 0.1s and 0.2s backoff. It returns throttling, invalid replies, business errors and ambiguous read timeouts without automatically resubmitting. For a temporary failure, use backoff and keep your submission ID stable. Correct invalid input before sending it again.
+
+The wrapper opens a per-process circuit after three completed lookups ending in a connection failure or HTTP 502/503 with no reachable response in between. It counts a lookup once after retries, not once per attempt. Throttling shows the provider is reachable; an ambiguous read timeout or local pool timeout is not outage evidence. After 10 seconds one fresh lookup probes with no retry. While open or probing, a fresh lookup gets an unbilled 503; previously billed results can still replay. For a 503, wait before retrying with the same submission ID.
 
 ## GET /v1/billing
 

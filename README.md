@@ -61,7 +61,7 @@ Each provider attempt has a 3.5-second deadline. The wrapper's 11-second deadlin
 
 The wrapper makes up to three attempts with 0.1s and 0.2s backoff. It retries connection and pool failures before dispatch, and the local mock's HTTP 502/503 replies, which occur before any provider charge. It keeps the same opaque call ID for these attempts. It returns throttling immediately because the provider counts each throttled call. It also returns a read or wall-clock attempt timeout immediately because the provider may have counted the lookup before the response reached us. Malformed replies and business failures are returned immediately. Only a validated found or no-match response creates a customer charge.
 
-The mock increments usage before a slow response returns. The partner notes describe retaining the dedupe key after delivery. Replaying a timed-out lookup with a different key could therefore double-charge in the mock, and a stable key alone cannot prove dedupe on a real timed-out call under the stated contract. The wrapper leaves that retry to an explicit client request. The 503 circuit breaker is the optional bonus left out.
+The mock increments usage before a slow response returns. The partner notes describe retaining the dedupe key after delivery. Replaying a timed-out lookup with a different key could therefore double-charge in the mock, and a stable key alone cannot prove dedupe on a real timed-out call under the stated contract. The wrapper leaves that retry to an explicit client request. After three failed lookups that end in a connection failure or provider HTTP 502/503, the circuit breaker returns HTTP 503 with `REGISTRY_DOWN` without calling the mock. After a 10-second cooldown, one fresh lookup probes the provider with no retries. A reachable response closes the circuit; a failed or inconclusive probe reopens it. Existing cached submissions still replay.
 
 ## Legacy regression runs
 
@@ -113,7 +113,7 @@ See the [incident report](docs/RCA.md) and [draft customer reply](docs/CUSTOMER_
 
 Codex began archive inspection at about 11:03 IST on 22 December 2026. By the final review at about 14:08 IST, roughly 3 hours and 5 minutes had elapsed, including tool and approval waits. This measures the Codex session. Surya's independent review and time record are pending.
 
-The pinned suite ran with Python 3.15.2 and reported 44 passed. All three Uvicorn apps also passed a TCP smoke test on temporary localhost ports. In the mock's slow mode the wrapper returned an unbilled HTTP 504 in 3.50 seconds, with one provider usage increment.
+The pinned suite ran with Python 3.15.2 and reported 46 passed, including circuit-breaker outage, recovery, and billing tests. A separate localhost check confirmed three HTTP 502 responses, an unbilled HTTP 503, and a successful lookup after the cooldown. All three Uvicorn apps also passed a TCP smoke test on temporary localhost ports. In the mock's slow mode the wrapper returned an unbilled HTTP 504 in 3.50 seconds, with one provider usage increment.
 
 ## Deliverables
 
@@ -121,4 +121,4 @@ The pinned suite ran with Python 3.15.2 and reported 44 passed. All three Uvicor
 - [AI use](docs/AI_USE.md) and [work log](docs/STUCK_LOG.md)
 - [Project guidance](AGENTS.md)
 
-The optional circuit breaker is left out. No outreach, deployment or credits were performed. The customer reply is a draft for review after rollout and finance confirmation.
+No outreach, deployment or credits were performed. The customer reply is a draft for review after rollout and finance confirmation.

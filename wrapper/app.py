@@ -11,6 +11,7 @@ from fastapi import FastAPI, Header, Request
 
 from common.registry import FAILURE, TIMEOUT, fetch, interpret
 from common.validation import MALFORMED, Submissions, read_body, respond
+from wrapper.breaker import CircuitBreaker
 
 PROVIDER_URL = os.environ.get("PROVIDER_URL", "http://127.0.0.1:9000")
 PRICE = Decimal("6.00")
@@ -19,6 +20,7 @@ REQUEST_BUDGET = 11.0
 RETRY_DELAYS = (0.1, 0.2)
 http = httpx.AsyncClient(timeout=None, trust_env=False)
 submissions = Submissions()
+breaker = CircuitBreaker()
 ledger: dict[str, list[dict]] = {}
 
 
@@ -32,31 +34,45 @@ app = FastAPI(title="Registry validation API", lifespan=lifespan)
 
 
 async def lookup(number: str):
+    permit = breaker.admit()
+    if permit is None:
+        return "REGISTRY_DOWN", None
+
+    available = None
+    delays = () if permit[1] else RETRY_DELAYS
     call_id = uuid4().hex
-    for attempt in range(len(RETRY_DELAYS) + 1):
-        try:
-            async with asyncio.timeout(ATTEMPT_TIMEOUT):
-                response = await fetch(http, PROVIDER_URL, number, call_id)
-        except (httpx.ConnectTimeout, httpx.PoolTimeout):
-            code = TIMEOUT
-        except httpx.ConnectError:
-            code = FAILURE
-        except (TimeoutError, httpx.TimeoutException):
-            # The mock can count a lookup before the reply arrives.
-            return TIMEOUT, None
-        except httpx.RequestError:
-            return FAILURE, None
-        else:
-            if response.status_code not in (502, 503):
-                code, data = interpret(response)
-                if data is not None:
-                    data["registration_number_masked"] = f"{number[:2]}**********{number[-3:]}"
-                return code, data
-            # The local mock's gateway and outage responses never count a lookup.
-            code = FAILURE
-        if attempt < len(RETRY_DELAYS):
-            await asyncio.sleep(RETRY_DELAYS[attempt])
-    return code, None
+    try:
+        for attempt in range(len(delays) + 1):
+            try:
+                async with asyncio.timeout(ATTEMPT_TIMEOUT):
+                    response = await fetch(http, PROVIDER_URL, number, call_id)
+            except httpx.ConnectTimeout:
+                code, available = TIMEOUT, False
+            except httpx.PoolTimeout:
+                code, available = TIMEOUT, None  # Local contention is not a provider outage.
+            except httpx.ConnectError:
+                code, available = FAILURE, False
+            except (TimeoutError, httpx.TimeoutException):
+                # The mock can count a lookup before the reply arrives.
+                available = None
+                return TIMEOUT, None
+            except httpx.RequestError:
+                available = None
+                return FAILURE, None
+            else:
+                if response.status_code not in (502, 503):
+                    available = True
+                    code, data = interpret(response)
+                    if data is not None:
+                        data["registration_number_masked"] = f"{number[:2]}**********{number[-3:]}"
+                    return code, data
+                # The local mock's gateway and outage responses never count a lookup.
+                code, available = FAILURE, False
+            if attempt < len(delays):
+                await asyncio.sleep(delays[attempt])
+        return code, None
+    finally:
+        breaker.finish(permit, available)
 
 
 @app.post("/v1/validate")

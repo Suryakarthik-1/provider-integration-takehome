@@ -12,3 +12,5 @@ Codex inspected the starter and log, implemented the APIs and tests, ran the rec
 Surya retained the firsthand review, personal time record and live explanation of the code. Those depend on his own work and understanding. The exercise email and customer draft require human review before sending. No message was sent.
 
 **Demo follow-up.** ULTRON ran the wrapper and synthetic provider on localhost, verified the HTTP responses and billing ledger, and rendered the captured results as README images and a captioned MP4. Surya's independent review is separate.
+
+**Circuit-breaker follow-up.** Surya asked, “Do the circuit breaker too.” ULTRON implemented and tested the optional availability guard. The choice was to distinguish confirmed outages from ambiguous read timeouts so a timeout would not imply that no provider charge occurred.

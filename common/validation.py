@@ -20,6 +20,7 @@ MESSAGES = {
     "SUBMISSION_CONFLICT": "This submission ID was used with a different request.",
     "REGISTRY_THROTTLED": "The registry is receiving too many requests.",
     "REGISTRY_FAILURE": "The registry lookup could not be completed.",
+    "REGISTRY_DOWN": "The registry is temporarily unavailable. Try again shortly.",
     "REGISTRY_TIMEOUT": "The registry did not respond in time.",
 }
 
